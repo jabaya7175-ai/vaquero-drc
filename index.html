@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vaquero Design Guidelines</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="drc.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top">
+  <a href="#list" style="color:inherit;text-decoration:none;text-align:center" title="Home"><div class="word">VAQUERO</div>
+  <div class="sub">Design Guidelines</div></a>
+</header>
+<nav class="topnav" id="topnav" hidden></nav>
+<main id="app"></main>
+<div class="vw" id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="vwTitle">
+ <div class="vw-panel">
+  <div class="vw-top">
+    <button type="button" class="vw-ib vw-tocbtn" id="vwTocBtn" title="Table of contents" hidden>&#9776; Contents</button>
+    <div class="vw-title" id="vwTitle"></div>
+    <div class="vw-grp" id="vwModes">
+      <button type="button" data-mode="single" title="One page at a time">Single</button>
+      <button type="button" data-mode="continuous" title="Scroll through all pages">Scroll</button>
+      <button type="button" data-mode="spread" title="Two pages side by side">Two-page</button>
+      <button type="button" data-mode="grid" title="Page thumbnails">Thumbnails</button>
+    </div>
+    <div class="vw-grp">
+      <button type="button" id="vwPrev" title="Previous page">&#8249;</button>
+      <input class="vw-page" id="vwPage" type="number" min="1" aria-label="Page number"><span id="vwN" style="font-size:13px;color:#666;padding:0 6px"></span><span class="vw-lab" id="vwLab"></span>
+      <button type="button" id="vwNext" title="Next page">&#8250;</button>
+    </div>
+    <div class="vw-grp">
+      <button type="button" id="vwOut" title="Zoom out">&minus;</button>
+      <button type="button" id="vwFit" title="Fit to window">Fit</button>
+      <button type="button" id="vwIn" title="Zoom in">+</button>
+      <span id="vwPct" style="font-size:12px;color:#666;padding:0 6px;min-width:38px"></span>
+    </div>
+    <input class="vw-q" id="vwQ" type="search" placeholder="Search this document" aria-label="Search this document">
+    <button type="button" class="vw-ib" id="vwSideBtn" title="List of all notes, and search results">All notes</button>
+    <span class="vw-saved" id="vwSaved" aria-live="polite">All changes saved</span>
+    <button type="button" class="vw-x" id="vwClose" aria-label="Close" title="Close" aria-haspopup="menu" aria-expanded="false">&times;</button>
+  </div>
+  <div class="vw-cm" id="vwCloseMenu" role="menu" hidden aria-label="Close document">
+    <div class="vw-cm-h vw-saved" id="vwCmStatus">All changes saved</div>
+    <button type="button" role="menuitem" class="primary" data-cm="save">Save &amp; close</button>
+    <button type="button" role="menuitem" data-cm="cancel">Cancel</button>
+  </div>
+  <div class="vw-body">
+    <aside class="vw-toc" id="vwToc" hidden aria-label="Table of contents"></aside>
+    <div class="vw-scroll" id="vwScroll"><div class="vw-pages" id="vwPages"></div></div>
+    <aside class="vw-side" id="vwSide"></aside>
+  </div>
+ </div>
+</div>
+<div class="vw-sel" id="vwSel" hidden>
+  <button type="button" data-sa="highlight"><span class="sw" style="background:#ffe000"></span>Highlight</button>
+  <button type="button" data-sa="note"><span class="sw" style="background:#5aaaff"></span>Note</button>
+  <button type="button" data-sa="revision"><span class="sw" style="background:#ff783c"></span>Revision note</button>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="lib/supabase.js"></script>
+<script src="lib/pdf.min.js"></script>
+<script src="core.js"></script>
+<script src="viewer.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
