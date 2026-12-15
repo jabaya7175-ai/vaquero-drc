@@ -77,3 +77,5 @@ label.btn{display:inline-block}
 .sref sup{font-size:9px;margin-left:1px;font-family:var(--sans);font-weight:600}
 @media (max-width:1180px){.sn.open{background:#fff}}
 .vw-cm button.danger{color:#a3262b}.vw-cm button[hidden]{display:none}
+.mtable td.acc{min-width:220px}.mtable .ok{color:#2e7d4f;font-size:13px}
+.mtable .acc-b{margin-top:5px;gap:6px}.mtable .acc-b .btn{font-size:12px}

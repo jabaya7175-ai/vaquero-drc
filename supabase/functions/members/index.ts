@@ -3,9 +3,11 @@
 //   invite — admin: make a 14-day invite link (a reset link if the person already has an account)
 //   reset  — admin: make a 14-day password-reset link for a member
 //   remove — admin: delete a member's account (their notes stay, with their name)
+//   links  — admin: who has joined, and each pending link (shown again on the Members page)
 //   peek   — anyone holding a link: whose link is it, and is it still good?
 //   redeem — anyone holding a link: set the password (the link then stops working)
-// Links point at the site itself and carry a random token; only its SHA-256 is stored.
+// Links point at the site itself and carry a random token. Its SHA-256 is what's checked; the token itself is kept
+// (private schema, admin-only via "links") until the link is used, replaced or expires, so it can be shown again.
 // Supabase sends no email: Joshua sends the link from his own Gmail.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -52,9 +54,14 @@ async function caller(req: Request) {
   return p ? { user: data.user, profile: p } : null;
 }
 
+// a person who has never signed in gets a welcome invite; someone who has gets a password-reset link
+async function linkKind(uid: string): Promise<"invite" | "reset"> {
+  const { data } = await admin.auth.admin.getUserById(uid);
+  return data?.user?.last_sign_in_at ? "reset" : "invite";
+}
 async function issueLink(uid: string, kind: "invite" | "reset", base: string) {
   const token = newToken();
-  const { error } = await admin.rpc("svc_invite_put", { h: await sha256(token), uid, k: kind, days: LINK_DAYS });
+  const { error } = await admin.rpc("svc_invite_put", { h: await sha256(token), uid, k: kind, days: LINK_DAYS, tok: token });
   if (error) throw error;
   const until = new Date(Date.now() + LINK_DAYS * 864e5).toISOString();
   return { link: `${base}#accept?k=${token}`, until };
@@ -121,16 +128,29 @@ Deno.serve(async (req) => {
       const { error } = await admin.from("profiles").upsert({ id: uid, email, name: name || had?.name || "", role: had ? had.role : role });
       if (error) return fail(error.message);
       existed = existed && !!had;
-      const { link, until } = await issueLink(uid as string, existed ? "reset" : "invite", base);
-      return out({ ok: true, id: uid, link, until, existed });
+      const kind = await linkKind(uid as string);
+      const { link, until } = await issueLink(uid as string, kind, base);
+      return out({ ok: true, id: uid, link, until, existed, kind });
     }
     if (action === "reset") {
       const base = siteBase(body.origin);
       if (!base) return fail("Unknown site address.");
       const { data: p } = await admin.from("profiles").select("id").eq("id", String(body.id || "")).maybeSingle();
       if (!p) return fail("No such member.", 404);
-      const { link, until } = await issueLink(p.id, "reset", base);
-      return out({ ok: true, link, until });
+      const kind = await linkKind(p.id);
+      const { link, until } = await issueLink(p.id, kind, base);
+      return out({ ok: true, link, until, kind });
+    }
+    if (action === "links") {
+      // each member: joined yet? and their current unused link, so the Members page can show it again
+      const base = siteBase(body.origin);
+      if (!base) return fail("Unknown site address.");
+      const { data, error } = await admin.rpc("svc_member_links");
+      if (error) return fail(error.message);
+      return out({ ok: true, members: (data || []).map((r: { user_id: string; joined: boolean; token: string | null; kind: string | null; expires_at: string | null }) => ({
+        id: r.user_id, joined: r.joined,
+        link: r.token ? `${base}#accept?k=${r.token}` : null, kind: r.kind, until: r.expires_at,
+      })) });
     }
     if (action === "remove") {
       const id = String(body.id || "");

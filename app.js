@@ -168,6 +168,18 @@ function onViewerClosed() {
 }
 
 /* ---------- members (administrator) ---------- */
+/* each member's status, and the link to send them if they haven't used it yet */
+function accessCell(m, x) {
+  if (m.id === S.me || (x && x.joined && !x.link)) return `<span class="ok">● Joined</span>`;
+  if (!x) return `<span class="note">—</span>`;
+  if (x.link) {
+    const t = mailText(m.name, x.link, x.until, x.kind === "reset");
+    const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(m.email)}&su=${encodeURIComponent(t.subject)}&body=${encodeURIComponent(t.body)}`;
+    return `<div class="note">${x.kind === "reset" ? "Password link" : x.joined ? "Joined · new link" : "Invited, not joined yet"} · expires ${esc(fmtDate(x.until))}</div>
+      <div class="row acc-b"><button type="button" class="btn small" data-copy="${esc(x.link)}">Copy link</button><a class="btn small primary" href="${esc(gmail)}" target="_blank" rel="noopener">Write it in Gmail</a></div>`;
+  }
+  return x.joined ? `<span class="ok">● Joined</span>` : `<div class="note">Not joined yet</div><div class="row acc-b"><button type="button" class="btn small" data-relink="${esc(m.id)}" title="Any earlier link for this person stops working">Make a new link</button></div>`;
+}
 function mailText(name, link, until, reset) {
   const first = (name || "").split(" ")[0];
   const subject = reset ? "Your Vaquero Design Guidelines password link" : "Invitation: Vaquero Design Guidelines";
@@ -187,7 +199,9 @@ let lastLink = null;
 async function renderMembers() {
   if (!S.admin) { location.hash = "#list"; return }
   app.innerHTML = `<div class="page"><p class="note">Loading…</p></div>`;
-  const [{ data: ms, error }, _] = await Promise.all([sb.from("profiles").select("*").order("created_at"), loadGuidelines()]);
+  const [{ data: ms, error }, _, lk] = await Promise.all([sb.from("profiles").select("*").order("created_at"), loadGuidelines(),
+    callFn({ action: "links", origin: siteBase() }, true).catch(() => null)]);
+  const st = new Map(((lk && lk.members) || []).map(x => [x.id, x]));
   if (error) { app.innerHTML = `<div class="page"><p>${esc(sbErr(error))}</p></div>`; return }
   app.innerHTML = `<div class="page">
     <h1 class="ph">Members</h1>
@@ -197,12 +211,12 @@ async function renderMembers() {
       <label class="wide chk"><span><input type="checkbox" name="admin"> Administrator (can invite and remove members, and edit anyone's notes)</span></label></div>
       <p class="ferr" hidden></p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" type="submit">Make invite link</button></div></form>
     <div id="linkOut">${lastLink ? linkBox(lastLink.m, lastLink.link, lastLink.until, lastLink.reset) : ""}</div>
-    <table class="mtable"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Since</th><th></th></tr></thead><tbody>
+    <table class="mtable"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th><th></th></tr></thead><tbody>
     ${ms.map(m => `<tr><td>${esc(m.name || "—")}${m.id === S.me ? ' <span class="note">(you)</span>' : ""}</td><td>${esc(m.email)}</td>
       <td>${m.id === S.me ? (m.role === "admin" ? "Administrator" : "Member") : `<select data-role="${esc(m.id)}" aria-label="Role for ${esc(m.name || m.email)}"><option value="member" ${m.role === "member" ? "selected" : ""}>Member</option><option value="admin" ${m.role === "admin" ? "selected" : ""}>Administrator</option></select>`}</td>
-      <td>${esc(fmtDate(m.created_at))}</td>
+      <td class="acc">${accessCell(m, st.get(m.id))}</td>
       <td class="acts">${m.id === S.me ? "" : `<span class="kebab"><button type="button" class="btn small" data-kb aria-label="Options for ${esc(m.name || m.email)}" aria-haspopup="menu" aria-expanded="false">&#8943;</button><span class="menu" role="menu" hidden>
-        <button type="button" role="menuitem" data-reset="${esc(m.id)}">New password link</button><button type="button" role="menuitem" class="danger" data-remove="${esc(m.id)}">Remove member…</button></span></span>`}</td></tr>`).join("")}
+        <button type="button" role="menuitem" data-reset="${esc(m.id)}">${st.get(m.id) && st.get(m.id).joined ? "New password link" : "New invite link"}</button><button type="button" role="menuitem" class="danger" data-remove="${esc(m.id)}">Remove member…</button></span></span>`}</td></tr>`).join("")}
     </tbody></table>
     <h2 class="h2">Guideline PDFs</h2>
     <p class="lede">Upload each PDF once. Replacing it later keeps the notes, which are tied to page numbers — so replace it only with an edition that has the same pages, or the notes will point at the wrong places.</p>
@@ -214,17 +228,17 @@ async function renderMembers() {
     e.preventDefault(); formErr(f, ""); const b = f.querySelector("[type=submit]"); busy(b, true, "Making link…");
     try {
       const r = await callFn({ action: "invite", name: f.name.value, email: f.email.value, role: f.admin.checked ? "admin" : "member", origin: siteBase() }, true);
-      lastLink = { m: { name: f.name.value.trim(), email: f.email.value.trim() }, link: r.link, until: r.until, reset: r.existed };
-      toast(r.existed ? "They already have an account — here's a password link" : "Invite link ready"); renderMembers();
+      lastLink = { m: { name: f.name.value.trim(), email: f.email.value.trim() }, link: r.link, until: r.until, reset: r.kind === "reset" };
+      toast(r.kind === "reset" ? "They've already joined — here's a password link" : r.existed ? "New invite link made — the old one no longer works" : "Invite link ready"); renderMembers();
     } catch (err) { busy(b, false); formErr(f, err.message) }
   };
   app.querySelectorAll("[data-role]").forEach(s => s.addEventListener("change", async () => {
     const { data, error } = await sb.from("profiles").update({ role: s.value }).eq("id", s.dataset.role).select();
     if (error || !data || !data.length) { toast(error ? sbErr(error) : "Couldn't change that"); renderMembers(); return } toast("Role changed");
   }));
-  app.querySelectorAll("[data-reset]").forEach(b => b.addEventListener("click", async () => {
-    closeMenus(); const m = ms.find(x => x.id === b.dataset.reset);
-    try { const r = await callFn({ action: "reset", id: m.id, origin: siteBase() }, true); lastLink = { m, link: r.link, until: r.until, reset: true }; renderMembers(); toast("Password link ready") } catch (err) { toast(err.message) }
+  app.querySelectorAll("[data-reset],[data-relink]").forEach(b => b.addEventListener("click", async () => {
+    closeMenus(); const m = ms.find(x => x.id === (b.dataset.reset || b.dataset.relink));
+    try { const r = await callFn({ action: "reset", id: m.id, origin: siteBase() }, true); lastLink = { m, link: r.link, until: r.until, reset: r.kind === "reset" }; renderMembers(); toast(r.kind === "reset" ? "Password link ready" : "New invite link ready") } catch (err) { toast(err.message) }
   }));
   app.querySelectorAll("[data-remove]").forEach(b => b.addEventListener("click", async () => {
     closeMenus(); const m = ms.find(x => x.id === b.dataset.remove);
