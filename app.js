@@ -103,6 +103,35 @@ async function renderAccept() {
   };
 }
 
+/* the one group link: people on the member list enter their email, name and a password */
+async function renderJoin() {
+  const code = params(location.hash).get("c") || "";
+  await sb.auth.signOut().catch(() => { });
+  app.innerHTML = `<div class="authwrap"><form class="authcard pform" id="fJoin" novalidate>
+      <h3>Welcome</h3>
+      <p class="note" style="margin:0 0 16px">You've been invited to read the Vaquero Design Guidelines and add comments. Enter the email address the invitation was sent to, your name, and a password.</p>
+      <div class="pgrid"><label class="wide">Email<input name="email" type="email" required autocomplete="username"></label>
+      <label class="wide">Your name<input name="name" required autocomplete="name"></label>
+      ${pwField("password", "Password (8 characters or more)", "new-password")}${pwField("again", "Type it again", "new-password")}</div>
+      <p class="ferr" hidden></p>
+      <div class="row" style="justify-content:space-between;margin-top:18px"><a class="note" href="#signin">Already joined? Sign in</a><button class="btn primary" type="submit">Join</button></div>
+    </form></div>`;
+  const f = $("#fJoin"); f.email.focus();
+  f.onsubmit = async e => {
+    e.preventDefault(); formErr(f, "");
+    if (!f.name.value.trim()) return formErr(f, "Enter your name, so others know who wrote your notes.");
+    if (f.password.value.length < 8) return formErr(f, "Use a password of at least 8 characters.");
+    if (f.password.value !== f.again.value) return formErr(f, "The two passwords don't match.");
+    const b = f.querySelector("[type=submit]"); busy(b, true, "Joining…");
+    try {
+      const r = await callFn({ action: "join", code, email: f.email.value, name: f.name.value, password: f.password.value });
+      const { error } = await sb.auth.signInWithPassword({ email: r.email, password: f.password.value });
+      if (error) throw error;
+      history.replaceState(null, "", "#list"); route();
+    } catch (err) { busy(b, false); formErr(f, err.message) }
+  };
+}
+
 /* ---------- guidelines list ---------- */
 let counts = {};
 async function loadGuidelines() {
@@ -168,6 +197,20 @@ function onViewerClosed() {
 }
 
 /* ---------- members (administrator) ---------- */
+/* the group link card: one link, one email to everyone who hasn't joined */
+function groupCard(ms, st, link) {
+  if (!link) return `<div class="linkbox"><div class="note">The group link couldn't be loaded. Refresh the page to try again.</div></div>`;
+  const waiting = ms.filter(m => m.id !== S.me && !(st.get(m.id) && st.get(m.id).joined));
+  const subject = "Invitation: Vaquero Design Guidelines";
+  const body = `Hello,\n\nYou're invited to read the Vaquero Design Guidelines online and add your comments and revision notes. Open this link, enter the email address this message was sent to, your name, and a password of your choosing:\n\n${link}\n\nAfter that, sign in at ${siteBase()} with your email and password.\n\nJoshua`;
+  const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(S.profile.email)}&bcc=${encodeURIComponent(waiting.map(m => m.email).join(","))}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  return `<div class="linkbox group"><div class="note"><b>Group invite link</b> · for everyone on the list below · doesn't expire</div>
+    <div class="lrow"><input readonly value="${esc(link)}" aria-label="Group invite link"><button type="button" class="btn" data-copy="${esc(link)}">Copy link</button></div>
+    <div class="row" style="margin-top:8px">${waiting.length ? `<a class="btn primary" href="${esc(gmail)}" target="_blank" rel="noopener">Write it in Gmail to ${waiting.length} ${waiting.length === 1 ? "person" : "people"}</a>` : `<span class="note">Everyone on the list has joined.</span>`}
+      <button type="button" class="btn" data-copy="${esc(body)}">Copy message</button>
+      <span class="kebab"><button type="button" class="btn" data-kb aria-label="More" aria-haspopup="menu" aria-expanded="false">&#8943;</button><span class="menu" role="menu" hidden><button type="button" role="menuitem" class="danger" data-renew>Make a new group link…</button></span></span></div>
+    ${waiting.length ? `<div class="note" style="margin-top:8px">Goes to you, with ${waiting.map(m => esc(m.name || m.email)).join(", ")} in BCC so they don't see each other's addresses.</div>` : ""}</div>`;
+}
 /* each member's status, and the link to send them if they haven't used it yet */
 function accessCell(m, x) {
   if (m.id === S.me || (x && x.joined && !x.link)) return `<span class="ok">● Joined</span>`;
@@ -175,10 +218,10 @@ function accessCell(m, x) {
   if (x.link) {
     const t = mailText(m.name, x.link, x.until, x.kind === "reset");
     const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(m.email)}&su=${encodeURIComponent(t.subject)}&body=${encodeURIComponent(t.body)}`;
-    return `<div class="note">${x.kind === "reset" ? "Password link" : x.joined ? "Joined · new link" : "Invited, not joined yet"} · expires ${esc(fmtDate(x.until))}</div>
-      <div class="row acc-b"><button type="button" class="btn small" data-copy="${esc(x.link)}">Copy link</button><a class="btn small primary" href="${esc(gmail)}" target="_blank" rel="noopener">Write it in Gmail</a></div>`;
+    return `<div class="note">${x.kind === "reset" ? "Password link" : x.joined ? "Joined · new link" : "Not joined yet"} · own link expires ${esc(fmtDate(x.until))}</div>
+      <div class="row acc-b"><button type="button" class="btn small" data-copy="${esc(x.link)}" title="A link just for this person">Copy own link</button><a class="btn small" href="${esc(gmail)}" target="_blank" rel="noopener">Email just them</a></div>`;
   }
-  return x.joined ? `<span class="ok">● Joined</span>` : `<div class="note">Not joined yet</div><div class="row acc-b"><button type="button" class="btn small" data-relink="${esc(m.id)}" title="Any earlier link for this person stops working">Make a new link</button></div>`;
+  return x.joined ? `<span class="ok">● Joined</span>` : `<div class="note">Not joined yet · can use the group link</div><div class="row acc-b"><button type="button" class="btn small" data-relink="${esc(m.id)}" title="A link just for this person; any earlier one stops working">Make own link</button></div>`;
 }
 function mailText(name, link, until, reset) {
   const first = (name || "").split(" ")[0];
@@ -199,18 +242,19 @@ let lastLink = null;
 async function renderMembers() {
   if (!S.admin) { location.hash = "#list"; return }
   app.innerHTML = `<div class="page"><p class="note">Loading…</p></div>`;
-  const [{ data: ms, error }, _, lk] = await Promise.all([sb.from("profiles").select("*").order("created_at"), loadGuidelines(),
-    callFn({ action: "links", origin: siteBase() }, true).catch(() => null)]);
+  const [{ data: ms, error }, _, lk, gl] = await Promise.all([sb.from("profiles").select("*").order("created_at"), loadGuidelines(),
+    callFn({ action: "links", origin: siteBase() }, true).catch(() => null), callFn({ action: "grouplink", origin: siteBase() }, true).catch(() => null)]);
   const st = new Map(((lk && lk.members) || []).map(x => [x.id, x]));
   if (error) { app.innerHTML = `<div class="page"><p>${esc(sbErr(error))}</p></div>`; return }
   app.innerHTML = `<div class="page">
     <h1 class="ph">Members</h1>
-    <p class="lede">Invite someone by email: you get a link to send them from your own email. They choose a password and can then read both guidelines and add notes. Members can change only their own notes; administrators can change anyone's.</p>
+    <p class="lede">Add everyone to the list, then send them all the group link in one email. Each person opens it, types the email you added for them, their name and a password. Only emails on this list can join. Members can change only their own notes; administrators can change anyone's.</p>
+    ${groupCard(ms, st, gl && gl.link)}
     <form class="pform invite" id="fInvite" novalidate><div class="pgrid">
       <label>Name<input name="name" required autocomplete="off"></label><label>Email<input name="email" type="email" required autocomplete="off"></label>
       <label class="wide chk"><span><input type="checkbox" name="admin"> Administrator (can invite and remove members, and edit anyone's notes)</span></label></div>
-      <p class="ferr" hidden></p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" type="submit">Make invite link</button></div></form>
-    <div id="linkOut">${lastLink ? linkBox(lastLink.m, lastLink.link, lastLink.until, lastLink.reset) : ""}</div>
+      <p class="ferr" hidden></p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" type="submit">Add to the list</button></div></form>
+    <div id="linkOut">${lastLink && lastLink.reset ? linkBox(lastLink.m, lastLink.link, lastLink.until, lastLink.reset) : ""}</div>
     <table class="mtable"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th><th></th></tr></thead><tbody>
     ${ms.map(m => `<tr><td>${esc(m.name || "—")}${m.id === S.me ? ' <span class="note">(you)</span>' : ""}</td><td>${esc(m.email)}</td>
       <td>${m.id === S.me ? (m.role === "admin" ? "Administrator" : "Member") : `<select data-role="${esc(m.id)}" aria-label="Role for ${esc(m.name || m.email)}"><option value="member" ${m.role === "member" ? "selected" : ""}>Member</option><option value="admin" ${m.role === "admin" ? "selected" : ""}>Administrator</option></select>`}</td>
@@ -229,7 +273,8 @@ async function renderMembers() {
     try {
       const r = await callFn({ action: "invite", name: f.name.value, email: f.email.value, role: f.admin.checked ? "admin" : "member", origin: siteBase() }, true);
       lastLink = { m: { name: f.name.value.trim(), email: f.email.value.trim() }, link: r.link, until: r.until, reset: r.kind === "reset" };
-      toast(r.kind === "reset" ? "They've already joined — here's a password link" : r.existed ? "New invite link made — the old one no longer works" : "Invite link ready"); renderMembers();
+      if (r.kind !== "reset") lastLink = null;
+      toast(r.kind === "reset" ? "They've already joined — here's a password link" : `${f.name.value.trim() || "They're"} added — send them the group link`); renderMembers();
     } catch (err) { busy(b, false); formErr(f, err.message) }
   };
   app.querySelectorAll("[data-role]").forEach(s => s.addEventListener("change", async () => {
@@ -245,6 +290,10 @@ async function renderMembers() {
     if (!await ask({ title: `Remove ${m.name || m.email}?`, body: "They won't be able to sign in any more. Their notes stay, with their name on them. You can invite them again later.", ok: "Remove", danger: true })) return;
     try { await callFn({ action: "remove", id: m.id }, true); if (lastLink && lastLink.m.email === m.email) lastLink = null; toast("Removed"); renderMembers() } catch (err) { toast(err.message) }
   }));
+  app.querySelector("[data-renew]")?.addEventListener("click", async () => {
+    if (!await ask({ title: "Make a new group link?", body: "The current group link stops working. People who already joined aren't affected; send the new link to anyone who hasn't.", ok: "Make new link", danger: true })) return;
+    try { await callFn({ action: "grouplink", origin: siteBase(), renew: true }, true); toast("New group link ready"); renderMembers() } catch (err) { toast(err.message) }
+  });
   app.querySelectorAll("[data-upload]").forEach(inp => inp.addEventListener("change", () => { const file = inp.files[0]; inp.value = ""; if (file) uploadPdf(inp.dataset.upload, file) }));
 }
 document.addEventListener("click", async e => { const b = e.target.closest("[data-copy]"); if (!b) return; try { await navigator.clipboard.writeText(b.dataset.copy); toast("Copied") } catch (_) { toast("Copy isn't available here — select the text instead") } });
@@ -311,6 +360,7 @@ async function route() {
   const my = ++routing, h = location.hash || "#list", v = h.split("?")[0];
   if (v === "#accept") { if (!$("#viewer").hidden) closeViewer(); S.profile = null; renderNav(); return renderAccept() }
   if (v === "#setup") { renderNav(); return renderSetup() }
+  if (v === "#join") { if (!$("#viewer").hidden) closeViewer(); S.profile = null; renderNav(); return renderJoin() }
   const ok = await loadMe(); if (my !== routing) return;
   renderNav();
   if (ok !== true) { if (!$("#viewer").hidden) closeViewer(); return renderSignin(ok === "noaccess" ? "This account doesn't have access any more. Ask Joshua if you think that's a mistake." : "") }

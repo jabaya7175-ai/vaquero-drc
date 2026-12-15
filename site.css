@@ -79,3 +79,4 @@ label.btn{display:inline-block}
 .vw-cm button.danger{color:#a3262b}.vw-cm button[hidden]{display:none}
 .mtable td.acc{min-width:220px}.mtable .ok{color:#2e7d4f;font-size:13px}
 .mtable .acc-b{margin-top:5px;gap:6px}.mtable .acc-b .btn{font-size:12px}
+.linkbox.group{background:#fff;border-color:#e8ddd8}.linkbox .kebab .menu{top:36px}

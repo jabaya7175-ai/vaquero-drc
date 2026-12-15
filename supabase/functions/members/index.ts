@@ -4,6 +4,8 @@
 //   reset  — admin: make a 14-day password-reset link for a member
 //   remove — admin: delete a member's account (their notes stay, with their name)
 //   links  — admin: who has joined, and each pending link (shown again on the Members page)
+//   grouplink — admin: the one shared join link for everyone on the member list (renew: make a new one)
+//   join   — anyone with the shared link whose email is on the member list and who hasn't joined yet: set name + password
 //   peek   — anyone holding a link: whose link is it, and is it still good?
 //   redeem — anyone holding a link: set the password (the link then stops working)
 // Links point at the site itself and carry a random token. Its SHA-256 is what's checked; the token itself is kept
@@ -90,6 +92,23 @@ Deno.serve(async (req) => {
       if (error) { await admin.auth.admin.deleteUser(c.data.user!.id); return fail(error.message); }
       return out({ ok: true, claimed });
     }
+    if (action === "join") {
+      const code = String(body.code || "");
+      const want = await admin.rpc("svc_setting_get", { k: "join_code_sha256" });
+      if (!code || !want.data || (await sha256(code)) !== want.data) return fail("This link isn't valid any more. Ask Joshua for the current one.", 403);
+      const email = cleanEmail(body.email), name = String(body.name || "").trim().slice(0, 80), password = String(body.password || "");
+      if (!okEmail(email)) return fail("Enter a valid email address.");
+      const { data: t } = await admin.rpc("svc_join_target", { mail: email });
+      if (!t) return fail("That email isn't on the member list. Use the address Joshua has for you, or ask him to add it.", 404);
+      if (t.joined) return fail("You've already joined. Sign in with your email and password; if you've forgotten it, ask Joshua for a password link.", 409);
+      if (!name) return fail("Enter your name, so others know who wrote your notes.");
+      if (!okPassword(password)) return fail("Use a password of at least 8 characters.");
+      const r = await admin.auth.admin.updateUserById(t.user_id, { password, email_confirm: true });
+      if (r.error) return fail(r.error.message);
+      await admin.from("profiles").update({ name }).eq("id", t.user_id);
+      await admin.rpc("svc_invites_close", { uid: t.user_id });
+      return out({ ok: true, email });
+    }
     if (action === "peek" || action === "redeem") {
       const h = await sha256(String(body.token || ""));
       const { data: inv } = await admin.rpc("svc_invite_get", { h });
@@ -151,6 +170,17 @@ Deno.serve(async (req) => {
         id: r.user_id, joined: r.joined,
         link: r.token ? `${base}#accept?k=${r.token}` : null, kind: r.kind, until: r.expires_at,
       })) });
+    }
+    if (action === "grouplink") {
+      const base = siteBase(body.origin);
+      if (!base) return fail("Unknown site address.");
+      let { data: tok } = await admin.rpc("svc_setting_get", { k: "join_code" });
+      if (!tok || body.renew) {
+        tok = newToken().slice(0, 24);
+        await admin.rpc("svc_setting_put", { k: "join_code", v: tok });
+        await admin.rpc("svc_setting_put", { k: "join_code_sha256", v: await sha256(tok) });
+      }
+      return out({ ok: true, link: `${base}#join?c=${tok}` });
     }
     if (action === "remove") {
       const id = String(body.id || "");
