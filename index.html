@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="drc.css">
-<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="drc.css?v=202612151653">
+<link rel="stylesheet" href="site.css?v=202612151653">
 </head>
 <body>
 <header class="top">
@@ -48,6 +48,7 @@
   <div class="vw-cm" id="vwCloseMenu" role="menu" hidden aria-label="Close document">
     <div class="vw-cm-h vw-saved" id="vwCmStatus">All changes saved</div>
     <button type="button" role="menuitem" class="primary" data-cm="save">Save &amp; close</button>
+    <button type="button" role="menuitem" class="danger" data-cm="discard" hidden>Discard changes…</button>
     <button type="button" role="menuitem" data-cm="cancel">Cancel</button>
   </div>
   <div class="vw-body">
@@ -65,8 +66,8 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="lib/supabase.js"></script>
 <script src="lib/pdf.min.js"></script>
-<script src="core.js"></script>
-<script src="viewer.js"></script>
-<script src="app.js"></script>
+<script src="core.js?v=202612151653"></script>
+<script src="viewer.js?v=202612151653"></script>
+<script src="app.js?v=202612151653"></script>
 </body>
 </html>

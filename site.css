@@ -76,3 +76,4 @@ label.btn{display:inline-block}
 .thr .acts{display:flex;gap:12px;margin-top:4px}.thr .acts button{all:unset;cursor:pointer;font:12px/1.5 var(--sans);color:var(--maroon)}
 .sref sup{font-size:9px;margin-left:1px;font-family:var(--sans);font-weight:600}
 @media (max-width:1180px){.sn.open{background:#fff}}
+.vw-cm button.danger{color:#a3262b}.vw-cm button[hidden]{display:none}

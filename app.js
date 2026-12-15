@@ -151,7 +151,7 @@ async function openGuideline(id, page, noteId) {
     sb.from("replies").select("*").eq("guideline_id", id),
   ]).then(r => { S.replies = (r[3].data || []).map(mapReply); return r });
   if (e1 || e2) { toast(sbErr(e1 || e2)); location.hash = "#list"; return }
-  S.cur = g; S.anns = (rows || []).map(mapAnn);
+  S.cur = g; S.anns = (rows || []).map(mapAnn); SESSION.log = [];
   if (S.chan) { sb.removeChannel(S.chan); S.chan = null }
   S.chan = sb.channel("notes-" + id).on("postgres_changes", { event: "*", schema: "public", table: "annotations", filter: "guideline_id=eq." + id }, p => {
     if (p.eventType === "DELETE") dropAnn(p.old.id); else upsertAnn(p.new);

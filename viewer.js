@@ -251,6 +251,7 @@ function applyWheelZoom(){
 $v("vwFit").onclick=()=>{V.fit=true;const a=zoomAnchor();rezoom(computeScale(),a)};
 $v("vwClose").onclick=e=>{e.stopPropagation();cmOpen($v("vwCloseMenu").hidden)};
 $v("vwCloseMenu").addEventListener("click",async e=>{const b=e.target.closest("[data-cm]");if(!b)return;if(b.dataset.cm==="cancel"){cmOpen(false);$v("vwClose").focus();return}
+  if(b.dataset.cm==="discard"){await discardAndClose();return}
   b.disabled=true;b.textContent="Saving…";try{await saveAndClose()}finally{b.disabled=false;b.innerHTML="Save &amp; close"}});
 document.addEventListener("click",e=>{if(!$v("vwCloseMenu").hidden&&!e.target.closest("#vwCloseMenu,#vwClose"))cmOpen(false)},true);
 $v("vwSideBtn").onclick=()=>{setSide(!V.side);renderSide()};
@@ -392,7 +393,8 @@ async function cancelDraft(){const c=V.draft;if(!c)return;V.draft=null;asDrop("d
   if(c.id)write("annotations/"+c.id,()=>db.doc("annotations/"+c.id).delete()).catch(()=>{})}
 function revertEdit(){const o=V.editOrig;V.editOrig=null;if(!o)return;asDrop("ann:"+o.id);const a=S.anns.find(x=>x.id===o.id);
   if(a&&(a.note||"")!==o.note)asQueue("ann:"+o.id,()=>write("annotations/"+o.id,()=>db.doc("annotations/"+o.id).update({note:o.note})),0)}
-function cmOpen(on){const m=$v("vwCloseMenu");if(!m)return;m.hidden=!on;$v("vwClose").setAttribute("aria-expanded",String(!!on));if(on){asShow();m.querySelector('[data-cm="save"]').focus()}}
+function cmOpen(on){const m=$v("vwCloseMenu");if(!m)return;m.hidden=!on;
+  {const d=m.querySelector('[data-cm="discard"]');if(d){const n=sessionCount()+(V.draft&&!V.draft.id&&(V.draft.val||"").trim()?1:0);d.hidden=!n;d.textContent=n?`Discard ${n} change${n===1?"":"s"}…`:"Discard changes…"}}$v("vwClose").setAttribute("aria-expanded",String(!!on));if(on){asShow();m.querySelector('[data-cm="save"]').focus()}}
 async function saveAndClose(){
   if(MK.on)mkEndText();
   const fin=finishDraft();V.editing=null;V.editOrig=null;
@@ -560,16 +562,41 @@ async function replyClick(t){
   if((b=g("[data-rcancel]"))){const w=b.dataset.w;{const ta=b.closest(".rp")?.querySelector("textarea");if(ta&&document.activeElement===ta)ta.blur()}const id=(V.replying||"").split(":")[1]||(S.replies.find(r=>V.redit&&V.redit.startsWith(r.id))||{}).ann;V.replying=null;V.redit=null;if(id)threadRedraw(id);else renderSide();return true}
   if((b=g("[data-red]"))){const r=S.replies.find(x=>x.id===b.dataset.red);if(!r)return true;V.redit=r.id+"|"+b.dataset.w;threadRedraw(r.ann);focusReply("re"+b.dataset.w+":"+r.id);return true}
   if((b=g("[data-rdel]"))){const r=S.replies.find(x=>x.id===b.dataset.rdel);if(!r)return true;if(!await askDel("this comment"))return true;
-    const {error}=await sb.from("replies").delete().eq("id",r.id);if(error){toast(sbErr(error));return true}dropReply(r.id);toast("Deleted");return true}
+    const {error}=await sb.from("replies").delete().eq("id",r.id);if(error){toast(sbErr(error));return true}logGone("reply",r.id);dropReply(r.id);toast("Deleted");return true}
   if((b=g("[data-rsave]"))){const w=b.dataset.w,mode=b.dataset.mode,id=b.dataset.rsave;
     const ta=b.closest(".rp").querySelector("textarea");const v=(ta&&ta.value||"").trim();if(!v){ta&&ta.focus();return true}
     b.disabled=true;if(ta&&document.activeElement===ta)ta.blur();
     if(mode==="new"){const {data,error}=await sb.from("replies").insert({annotation_id:id,body:v}).select().single();
-      if(error){b.disabled=false;toast(sbErr(error));return true}V.replying=null;if(w==="m")V.thread.add(id);upsertReply(data);toast("Comment posted")}
-    else{const {data,error}=await sb.from("replies").update({body:v}).eq("id",id).select();
+      if(error){b.disabled=false;toast(sbErr(error));return true}V.replying=null;if(w==="m")V.thread.add(id);logAdd("reply+",data.id,id);upsertReply(data);toast("Comment posted")}
+    else{{const r0=S.replies.find(x=>x.id===id);if(r0)logOrig("reply~",id,{body:r0.body,edited:r0.edited||null})}
+      const {data,error}=await sb.from("replies").update({body:v}).eq("id",id).select();
       if(error||!data||!data.length){b.disabled=false;toast(error?sbErr(error):"You can only change your own comments.");return true}V.redit=null;upsertReply(data[0]);toast("Saved")}
     return true}
   return false;
 }
 $v("viewer").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)&&e.target.matches?.(".thr textarea")){e.preventDefault();e.target.closest(".rp").querySelector("[data-rsave]")?.click()}
   if(e.key==="Escape"&&e.target.matches?.(".thr textarea")){e.preventDefault();e.stopPropagation();e.target.closest(".rp").querySelector("[data-rcancel]")?.click()}},true);
+
+/* ---------- Discard changes: undo what was done since this document was opened, then close ---------- */
+async function discardAndClose(){
+  const c=V.draft,pending=c&&!c.id&&(c.val||"").trim()?1:0,n=sessionCount()+pending;
+  cmOpen(false);
+  if(!n){closeViewer();return}
+  if(!await ask({title:`Discard ${n} change${n===1?"":"s"}?`,body:"Notes and comments you added since you opened this document are removed, and anything you edited or resolved goes back to how it was. Notes you deleted stay deleted.",ok:"Discard & close",danger:true}))return;
+  const ae=document.activeElement;if(ae&&ae.tagName==="TEXTAREA")ae.blur();
+  V.draft=null;V.editing=null;V.editOrig=null;V.replying=null;V.redit=null;
+  [...AS.q.keys()].forEach(asDrop);                                  // edits still waiting to save are simply dropped
+  await Promise.all([AS.last.draft,c&&c.chain,...AS.run].filter(Boolean)).catch(()=>{});
+  let fails=0;
+  for(const e of SESSION.log.slice().reverse()){
+    try{
+      if(e.t==="note+"){const {error}=await sb.from("annotations").delete().eq("id",e.id);if(error)throw error;dropAnn(e.id)}
+      else if(e.t==="reply+"){const {error}=await sb.from("replies").delete().eq("id",e.id);if(error)throw error;dropReply(e.id)}
+      else if(e.t==="note~"){const {data,error}=await sb.from("annotations").update(e.orig).eq("id",e.id).select();if(error)throw error;if(data&&data[0])upsertAnn(data[0])}
+      else if(e.t==="reply~"){const {data,error}=await sb.from("replies").update(e.orig).eq("id",e.id).select();if(error)throw error;if(data&&data[0])upsertReply(data[0])}
+    }catch(_){fails++}
+  }
+  SESSION.log=[];AS.err=false;
+  if(fails)toast(`${fails} change${fails===1?"":"s"} couldn't be undone — check your connection`);else toast("Changes discarded");
+  closeViewer();
+}

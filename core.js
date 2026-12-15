@@ -50,6 +50,16 @@ const annLabel = a => (a.note || a.text || "").slice(0, 60);
 const MK = { on: false, sel: null, edit: null };
 function drawMarks() { } function vwTags() { } function mkEndText() { } function mkBar() { } function redrawMarks() { }
 
+/* ---------- changes made since the document was opened, so "Discard changes" can undo them ---------- */
+const SESSION = { log: [] };
+const logHas = (t, id) => SESSION.log.some(e => e.t === t && e.id === id);
+function logAdd(t, id, ann) { SESSION.log.push({ t, id, ann }) }
+function logOrig(t, id, orig) { if (logHas(t[0] === "n" ? "note+" : "reply+", id) || logHas(t, id)) return; SESSION.log.push({ t, id, orig }) }
+function logGone(t, id) {   // something was deleted: what was added this session simply leaves the log
+  SESSION.log = SESSION.log.filter(e => !(e.id === id || (t === "note" && e.ann === id)));
+}
+const sessionCount = () => SESSION.log.length;
+
 /* ---------- notes: Supabase rows ⇄ the viewer's shape ---------- */
 const mapAnn = r => ({ id: r.id, doc: "g:" + r.guideline_id, page: r.page, rects: r.rects || [], text: r.text || "", kind: r.kind, note: r.note || "", status: r.status || "",
   by: r.author, byName: r.author_name, at: r.at, edited: r.edited });
@@ -73,7 +83,7 @@ const db = {
       async add(d) {
         const row = { guideline_id: S.cur.id, page: d.page, rects: d.rects || [], text: d.text || "", kind: d.kind, note: d.note || "", status: d.status || (d.kind === "revision" ? "open" : "") };
         const { data, error } = await sb.from("annotations").insert(row).select().single();
-        if (error) throw error; upsertAnn(data); return { id: data.id };
+        if (error) throw error; upsertAnn(data); logAdd("note+", data.id); return { id: data.id };
       }
     }
   },
@@ -82,11 +92,12 @@ const db = {
     return {
       async update(u) {
         const p = {}; if ("note" in u) p.note = String(u.note ?? ""); if ("status" in u) p.status = u.status;
+        { const a = S.anns.find(x => x.id === id); if (a) logOrig("note~", id, { note: a.note || "", status: a.status || "", edited: a.edited || null }) }
         const { data, error } = await sb.from("annotations").update(p).eq("id", id).select();
         if (error) throw error; if (!data || !data.length) throw new Error("You can only change your own notes.");
         upsertAnn(data[0]);
       },
-      async delete() { const { error } = await sb.from("annotations").delete().eq("id", id); if (error) throw error; dropAnn(id) },
+      async delete() { const { error } = await sb.from("annotations").delete().eq("id", id); if (error) throw error; logGone("note", id); dropAnn(id) },
     }
   },
 };
