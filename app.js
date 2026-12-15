@@ -148,12 +148,15 @@ async function openGuideline(id, page, noteId) {
     sb.storage.from("guidelines").createSignedUrl(g.pdf_path, 60 * 60 * 8),
     sb.from("annotations").select("*").eq("guideline_id", id),
     sb.from("guidelines").select("page_text").eq("id", id).single(),
-  ]);
+    sb.from("replies").select("*").eq("guideline_id", id),
+  ]).then(r => { S.replies = (r[3].data || []).map(mapReply); return r });
   if (e1 || e2) { toast(sbErr(e1 || e2)); location.hash = "#list"; return }
   S.cur = g; S.anns = (rows || []).map(mapAnn);
   if (S.chan) { sb.removeChannel(S.chan); S.chan = null }
   S.chan = sb.channel("notes-" + id).on("postgres_changes", { event: "*", schema: "public", table: "annotations", filter: "guideline_id=eq." + id }, p => {
     if (p.eventType === "DELETE") dropAnn(p.old.id); else upsertAnn(p.new);
+  }).on("postgres_changes", { event: "*", schema: "public", table: "replies", filter: "guideline_id=eq." + id }, p => {
+    if (p.eventType === "DELETE") dropReply(p.old.id); else upsertReply(p.new);
   }).subscribe();
   await openViewer({ key: "g:" + id, title: g.title, url: signed.signedUrl, type: "application/pdf", page: page || 1,
     gd: { pageLabels: g.page_labels, toc: g.toc }, text: txt && Array.isArray(txt.page_text) ? txt.page_text : null });

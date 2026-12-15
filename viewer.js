@@ -118,10 +118,10 @@ function noteBody(a){
   const mine=canEdit(a);let h="";
   const kd=a.kind==="revision"?`<span class="kd">revision</span>${a.status==="done"?'<span class="badge done">Resolved</span> ':""}`:a.kind==="highlight"&&!a.note?`<span class="kd">highlight</span>`:"";
   if(V.editing===a.id)return h+kd+`<textarea data-k="${esc(a.id)}" aria-label="Edit note">${esc(a.note)}</textarea><div class="acts"><button type="button" data-snsave="${esc(a.id)}">Save</button><button type="button" data-sncancel>Cancel</button></div>`;
-  h+=kd+(a.note?`<span class="nt">${esc(a.note)}</span>`:`<span class="q">“${esc((a.text||"").slice(0,180))}${(a.text||"").length>180?"…":""}”</span>`);
-  h+=`<div class="sm"><span>${esc(annName(a))} · ${fmtWhen(a.at)}${a.edited?` · edited ${fmtWhen(a.edited)}`:""}</span>${mine?`<span class="kebab"><button type="button" class="pill" data-kb aria-label="Note options" title="Options" aria-haspopup="menu" aria-expanded="false">&#8943;</button><span class="menu" role="menu" hidden>
+  h+=`<div class="sbody">`+kd+(a.note?`<span class="nt">${esc(a.note)}</span>`:`<span class="q">“${esc((a.text||"").slice(0,180))}${(a.text||"").length>180?"…":""}”</span>`)+`</div><button type="button" class="smore" data-full="${esc(a.id)}">${V.full.has(a.id)?"Less":"More"}</button>`;
+  h+=`<div class="sm"><span>${esc(annName(a))} · ${fmtShort(a.at)}${a.edited?` · edited`:""}</span>${mine?`<span class="kebab"><button type="button" class="pill" data-kb aria-label="Note options" title="Options" aria-haspopup="menu" aria-expanded="false">&#8943;</button><span class="menu" role="menu" hidden>
     <button type="button" role="menuitem" data-sned="${esc(a.id)}">${a.note?"Edit":"Add note"}</button>${a.kind==="revision"?`<button type="button" role="menuitem" data-snst="${esc(a.id)}">${a.status==="done"?"Reopen":"Mark resolved"}</button>`:""}<button type="button" role="menuitem" class="danger" data-sndel="${esc(a.id)}">Delete</button></span></span>`:""}</div>`;
-  return h;
+  return h+threadHTML(a,"m");
 }
 function draftBody(c){
   return `<div class="kinds"><button type="button" class="chip ${c.kind==="note"?"on":""}" data-dk="note">Note</button><button type="button" class="chip ${c.kind==="revision"?"on":""}" data-dk="revision">Revision note</button></div>
@@ -142,23 +142,31 @@ function drawAnns(i){
   let h="";
   for(const a of list){
     const r=a.rects&&a.rects.length?a.rects[a.rects.length-1]:null;const y=a.rects&&a.rects[0]?a.rects[0][1]:0.02;const o=V.open.has(a.id);
-    h+=`<button type="button" class="sref${o?" on":""}" data-sref="${esc(a.id)}" aria-expanded="${o}" title="${esc(KIND_LABEL[a.kind]||"Note")}" style="left:${r?(r[0]+r[2])*100:96}%;top:${r?r[1]*100+.4:1.6}%">${num.get(a.id)}</button>`;
-    h+=`<div class="sn k-${esc(a.kind)}${left}${o?" open":""}" data-sn="${esc(a.id)}" data-y="${y}" role="note"><button type="button" class="x" data-snx="${esc(a.id)}" aria-label="Close note">×</button><span class="n">${num.get(a.id)}</span>${noteBody(a)}</div>`;
+    h+=`<button type="button" class="sref${o?" on":""}" data-sref="${esc(a.id)}" aria-expanded="${o}" title="${esc(KIND_LABEL[a.kind]||"Note")}" style="left:${r?(r[0]+r[2])*100:96}%;top:${r?r[1]*100+.4:1.6}%">${num.get(a.id)}${repliesOf(a.id).length?`<sup>+${repliesOf(a.id).length}</sup>`:""}</button>`;
+    const nr=repliesOf(a.id).length,stk=nr&&!V.thread.has(a.id)?(nr>1?" stk stk2":" stk"):"";
+    h+=`<div class="sn k-${esc(a.kind)}${left}${o?" open":""}${stk}${V.full.has(a.id)?" full":""}" data-sn="${esc(a.id)}" data-y="${y}" role="note"><button type="button" class="x" data-snx="${esc(a.id)}" aria-label="Close note">×</button><span class="n">${num.get(a.id)}</span>${noteBody(a)}</div>`;
   }
   const c=V.draft;
   if(c&&c.page===i){const y=c.rects&&c.rects[0]?c.rects[0][1]:0.02;
     h+=`<div class="sn draft k-${esc(c.kind)}${left}${c.shown?" open":""}" data-sn="draft" data-y="${y}" role="note"><button type="button" class="x" data-dcancel aria-label="Cancel note">×</button><span class="n">${(dId&&num.get(dId))||all.length+1}</span>${draftBody(c)}</div>`}
   sl.innerHTML=h;
+  sl.querySelectorAll(".sn[data-sn]").forEach(el=>{const b=el.querySelector(".sbody");if(b&&!el.classList.contains("full")&&b.scrollHeight>b.clientHeight+2)el.classList.add("clamped")});
   sl.querySelectorAll("textarea[data-k]").forEach(t=>{if(t.dataset.k in keep)t.value=keep[t.dataset.k];if(act===t.dataset.k){t.focus({preventScroll:true});try{t.setSelectionRange(cs,ce)}catch(_){}}});
   layoutNotes(i);
   if(c&&c.page===i&&!c.shown){c.shown=true;const el=sl.querySelector('[data-sn="draft"]');requestAnimationFrame(()=>requestAnimationFrame(()=>{el.classList.add("open");layoutNotes(i);el.querySelector("textarea")?.focus({preventScroll:true})}))}
 }
-function layoutNotes(i){
-  const d=V.pageEls[i-1];const sl=d&&d.querySelector(".snLayer");if(!sl)return;const H=d.offsetHeight;let floor=-1e9;
-  [...sl.querySelectorAll(".sn")].sort((a,b)=>a.dataset.y-b.dataset.y).forEach(el=>{
-    const want=(+el.dataset.y)*H-4;
-    if(!el.classList.contains("open")){el.style.top=want+"px";return}
-    const top=Math.max(want,floor);el.style.top=top+"px";floor=top+el.offsetHeight+14;
+/* margin notes are laid out down the whole document, not page by page, so a long note pushes the next page's notes down instead of covering them */
+function layoutNotes(){
+  const chain=V.mode==="continuous";let floor=-1e9;
+  V.pageEls.forEach(d=>{
+    const sl=d.querySelector(":scope>.snLayer");if(!sl)return;
+    const H=d.offsetHeight,top0=chain?d.offsetTop:0;if(!chain)floor=-1e9;
+    [...sl.querySelectorAll(".sn")].sort((a,b)=>a.dataset.y-b.dataset.y).forEach(el=>{
+      const want=(+el.dataset.y)*H-4+top0;
+      if(!el.classList.contains("open")){el.style.top=(want-top0)+"px";return}
+      const t=Math.max(want,floor);el.style.top=(t-top0)+"px";
+      floor=t+el.offsetHeight+(el.classList.contains("stk2")?20:el.classList.contains("stk")?13:0)+14;
+    });
   });
 }
 function toggleNote(id,force){
@@ -206,7 +214,7 @@ function rezoom(s,a){
     const c=d.querySelector(":scope>canvas");if(c){c.style.width="100%";c.style.height="100%";d.classList.add("stale")}d.dataset.r=""});
   const sc=$v("vwScroll");
   if(a&&a.p){const el=V.pageEls[a.p-1];if(el&&el.offsetParent){sc.scrollTop=el.offsetTop+a.fy*el.offsetHeight-a.cy;sc.scrollLeft=el.offsetLeft+a.fx*el.offsetWidth-a.cx}}
-  V.pageEls.forEach((d,i)=>{if(d.querySelector(".snLayer"))layoutNotes(i+1)});
+  layoutNotes();
   V.io=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting)renderPage(+e.target.dataset.p)},{root:sc,rootMargin:"800px 0px"});
   V.pageEls.forEach(d=>V.io.observe(d));
   updateChrome();
@@ -270,6 +278,7 @@ $v("vwPages").addEventListener("click",async e=>{
   const t=e.target;
   if(t.closest(".sn,.sref")){
     const g=(sel)=>t.closest(sel);let b;
+    if(await replyClick(t))return;
     if((b=g("[data-sref]"))){toggleNote(b.dataset.sref);return}
     if((b=g("[data-snx]"))){toggleNote(b.dataset.snx,false);return}
     if((b=g("[data-dk]"))&&V.draft){V.draft.kind=b.dataset.dk;const sn=g(".sn");sn.className=sn.className.replace(/k-\w+/,"k-"+V.draft.kind);sn.querySelectorAll("[data-dk]").forEach(x=>x.classList.toggle("on",x===b));const ta=sn.querySelector("textarea");ta.placeholder=V.draft.kind==="revision"?"What should change in the next edition?":"Write a note…";ta.focus();return}
@@ -432,6 +441,7 @@ function renderSide(){
         ${V.editing===a.id?`<textarea data-edit="${esc(a.id)}">${esc(a.note)}</textarea><div class="acts"><button type="button" data-save="${esc(a.id)}">Save</button><button type="button" data-cancel-edit>Cancel</button></div>`
           :(a.note?`<div class="nt">${esc(a.note)}</div>`:"")}
         <div class="meta" style="margin-top:6px">${esc(annName(a))} · ${fmtWhen(a.at)}${a.edited?` · edited ${fmtWhen(a.edited)}`:""}</div>
+        ${threadHTML(a,"s")}
         ${mine&&V.editing!==a.id?`<div class="acts">${a.kind!=="highlight"||true?`<button type="button" data-ed="${esc(a.id)}">${a.note?"Edit":"Add note"}</button>`:""}
           ${a.kind==="revision"?`<button type="button" data-st="${esc(a.id)}">${a.status==="done"?"Reopen":"Mark resolved"}</button>`:""}
           <div class="kebab"><button class="kb" type="button" data-kb aria-label="Note options" title="Options" aria-haspopup="menu" aria-expanded="false">&#8942;</button><div class="menu" role="menu" hidden><button type="button" role="menuitem" class="danger" data-del="${esc(a.id)}">Delete…</button></div></div></div>`:""}
@@ -450,6 +460,7 @@ function focusAnn(id,jump){
 }
 $v("vwSide").addEventListener("click",async e=>{
   const t=e.target;
+  if(t.closest("[data-thr],[data-rp],[data-rsave],[data-rcancel],[data-red],[data-rdel],[data-full],.thr textarea")){e.stopPropagation();await replyClick(t);return}
   if(t.closest("[data-sidex]")){setSide(false);return}
   const tab=t.closest("[data-tab]");if(tab){V.tab=tab.dataset.tab;renderSide();return}
   const f=t.closest("[data-f]");if(f){V.filter=f.dataset.f;renderSide();return}
@@ -461,7 +472,7 @@ $v("vwSide").addEventListener("click",async e=>{
   if(t.id==="vsPageNote"){startDraft({page:V.page,rects:[],text:"",kind:"note"});return}
   if(t.id==="vsCopy"){
     const revs=docAnns().filter(a=>a.kind==="revision");
-    const txt=`${V.title} — revision notes\n\n`+revs.map(a=>`${pageRef(a.page)} [${a.status==="done"?"resolved":"open"}]${a.text?` “${a.text}”`:""}\n  ${a.note}`).join("\n\n");
+    const txt=`${V.title} — revision notes\n\n`+revs.map(a=>`${pageRef(a.page)} [${a.status==="done"?"resolved":"open"}]${a.text?` “${a.text}”`:""}\n  ${a.note} — ${annName(a)}`+repliesOf(a.id).map(r=>`\n    ↳ ${r.body} — ${r.byName||"Committee member"}`).join("")).join("\n\n");
     try{await navigator.clipboard.writeText(txt);toast("Revision list copied")}catch(_){toast("Copy isn't available here")}
     return}
   const ed=t.closest("[data-ed]");if(ed){e.stopPropagation();V.editing=ed.dataset.ed;{const a=S.anns.find(x=>x.id===V.editing);V.editOrig={id:V.editing,note:(a&&a.note)||""}}renderSide();const ta=$v("vwSide").querySelector("[data-edit]");if(ta){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}return}
@@ -514,3 +525,51 @@ async function runSearch(q){
   V.pageEls.forEach((_,i)=>markHits(i+1));
   if(V.hits.length&&V.mode!=="grid")gotoHit(0);
 }
+/* ---------- comments under a note: a thread that sits behind the note like stacked sheets ---------- */
+V.thread=new Set();V.full=new Set();V.replying=null;V.redit=null;
+const repliesOf=id=>S.replies.filter(r=>r.ann===id).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+function fmtShort(d){const t=new Date(d);if(isNaN(t))return"";const y=t.getFullYear()!==new Date().getFullYear();
+  return t.toLocaleDateString(undefined,{month:"short",day:"numeric",...(y?{year:"numeric"}:{})})+", "+t.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}
+const canEditR=r=>!!(canWrite&&r&&(r.by===S.me||S.admin));
+function threadHTML(a,w){
+  const rs=repliesOf(a.id),open=V.thread.has(a.id)||w==="s",k=w+":"+a.id,mine=a.by===S.me;
+  const lab=mine?"Add a comment":"Reply";
+  let h="";
+  if(!open){
+    if(rs.length)h+=`<button type="button" class="stab" data-thr="${esc(a.id)}" aria-expanded="false" title="Show the ${rs.length} comment${rs.length>1?"s":""} behind this note">+${rs.length} comment${rs.length>1?"s":""}</button>`;
+    else if(canWrite)h+=`<button type="button" class="rlink" data-rp="${esc(a.id)}" data-w="${w}">${lab}</button>`;
+    return h;
+  }
+  h+=`<div class="thr" data-thread="${esc(a.id)}">`;
+  for(const r of rs){
+    if(V.redit===r.id+"|"+w){h+=`<div class="rp"><textarea data-k="re${w}:${esc(r.id)}" aria-label="Edit comment">${esc(r.body)}</textarea><div class="acts"><button type="button" data-rsave="${esc(r.id)}" data-mode="edit" data-w="${w}">Save</button><button type="button" data-rcancel data-w="${w}">Cancel</button></div></div>`;continue}
+    h+=`<div class="rp"><div class="rb">${esc(r.body)}</div><div class="rm"><span>${esc(r.byName||"Committee member")} · ${fmtShort(r.at)}${r.edited?" · edited":""}</span>${canEditR(r)?`<span class="ra"><button type="button" data-red="${esc(r.id)}" data-w="${w}">Edit</button><button type="button" class="danger" data-rdel="${esc(r.id)}">Delete</button></span>`:""}</div></div>`;
+  }
+  if(V.replying===k)h+=`<div class="rp new"><textarea data-k="r${k}" placeholder="${mine?"Add to your note…":"Write a reply…"}" aria-label="${lab}"></textarea><div class="acts"><button type="button" data-rsave="${esc(a.id)}" data-mode="new" data-w="${w}">Post</button><button type="button" data-rcancel data-w="${w}">Cancel</button></div></div>`;
+  else if(canWrite)h+=`<button type="button" class="rlink" data-rp="${esc(a.id)}" data-w="${w}">${lab}</button>`;
+  if(w==="m"&&rs.length)h+=`<button type="button" class="rlink hide" data-thr="${esc(a.id)}" aria-expanded="true">Tuck comments behind</button>`;
+  return h+`</div>`;
+}
+function threadRedraw(annId){const a=S.anns.find(x=>x.id===annId);if(a)drawAnns(a.page);renderSide();layoutNotes()}
+function focusReply(k){setTimeout(()=>{const ta=document.querySelector(`#viewer textarea[data-k="${CSS.escape(k)}"]`);if(ta){ta.focus({preventScroll:false});ta.setSelectionRange(ta.value.length,ta.value.length)}},30)}
+async function replyClick(t){
+  const g=sel=>t.closest(sel);let b;
+  if((b=g("[data-full]"))){const id=b.dataset.full;V.full.has(id)?V.full.delete(id):V.full.add(id);threadRedraw(id);return true}
+  if((b=g("[data-thr]"))){const id=b.dataset.thr;V.thread.has(id)?V.thread.delete(id):V.thread.add(id);if(!V.thread.has(id)&&V.replying==="m:"+id)V.replying=null;threadRedraw(id);return true}
+  if((b=g("[data-rp]"))){const id=b.dataset.rp,w=b.dataset.w||"m";V.replying=w+":"+id;if(w==="m")V.thread.add(id);threadRedraw(id);focusReply("r"+w+":"+id);return true}
+  if((b=g("[data-rcancel]"))){const w=b.dataset.w;{const ta=b.closest(".rp")?.querySelector("textarea");if(ta&&document.activeElement===ta)ta.blur()}const id=(V.replying||"").split(":")[1]||(S.replies.find(r=>V.redit&&V.redit.startsWith(r.id))||{}).ann;V.replying=null;V.redit=null;if(id)threadRedraw(id);else renderSide();return true}
+  if((b=g("[data-red]"))){const r=S.replies.find(x=>x.id===b.dataset.red);if(!r)return true;V.redit=r.id+"|"+b.dataset.w;threadRedraw(r.ann);focusReply("re"+b.dataset.w+":"+r.id);return true}
+  if((b=g("[data-rdel]"))){const r=S.replies.find(x=>x.id===b.dataset.rdel);if(!r)return true;if(!await askDel("this comment"))return true;
+    const {error}=await sb.from("replies").delete().eq("id",r.id);if(error){toast(sbErr(error));return true}dropReply(r.id);toast("Deleted");return true}
+  if((b=g("[data-rsave]"))){const w=b.dataset.w,mode=b.dataset.mode,id=b.dataset.rsave;
+    const ta=b.closest(".rp").querySelector("textarea");const v=(ta&&ta.value||"").trim();if(!v){ta&&ta.focus();return true}
+    b.disabled=true;if(ta&&document.activeElement===ta)ta.blur();
+    if(mode==="new"){const {data,error}=await sb.from("replies").insert({annotation_id:id,body:v}).select().single();
+      if(error){b.disabled=false;toast(sbErr(error));return true}V.replying=null;if(w==="m")V.thread.add(id);upsertReply(data);toast("Comment posted")}
+    else{const {data,error}=await sb.from("replies").update({body:v}).eq("id",id).select();
+      if(error||!data||!data.length){b.disabled=false;toast(error?sbErr(error):"You can only change your own comments.");return true}V.redit=null;upsertReply(data[0]);toast("Saved")}
+    return true}
+  return false;
+}
+$v("viewer").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)&&e.target.matches?.(".thr textarea")){e.preventDefault();e.target.closest(".rp").querySelector("[data-rsave]")?.click()}
+  if(e.key==="Escape"&&e.target.matches?.(".thr textarea")){e.preventDefault();e.stopPropagation();e.target.closest(".rp").querySelector("[data-rcancel]")?.click()}},true);

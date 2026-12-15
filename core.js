@@ -37,7 +37,7 @@ document.addEventListener("click", e => {
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenus() });
 
 /* ---------- state ---------- */
-const S = { me: "", profile: null, admin: false, anns: [], names: {}, guidelines: [], cur: null, chan: null };
+const S = { me: "", profile: null, admin: false, anns: [], replies: [], names: {}, guidelines: [], cur: null, chan: null };
 let canWrite = false;              // any signed-in member can add notes
 const user = null;                 // (the claude.ai site looked names up here; names come from the notes themselves)
 const canEdit = a => !!(canWrite && a && (a.by === S.me || S.admin));
@@ -54,7 +54,10 @@ function drawMarks() { } function vwTags() { } function mkEndText() { } function
 const mapAnn = r => ({ id: r.id, doc: "g:" + r.guideline_id, page: r.page, rects: r.rects || [], text: r.text || "", kind: r.kind, note: r.note || "", status: r.status || "",
   by: r.author, byName: r.author_name, at: r.at, edited: r.edited });
 function upsertAnn(r) { const a = mapAnn(r); const i = S.anns.findIndex(x => x.id === a.id); if (i >= 0) S.anns[i] = a; else S.anns.push(a); annsChanged() }
-function dropAnn(id) { const i = S.anns.findIndex(x => x.id === id); if (i >= 0) { S.anns.splice(i, 1); annsChanged() } }
+const mapReply = r => ({ id: r.id, ann: r.annotation_id, body: r.body || "", by: r.author, byName: r.author_name, at: r.at, edited: r.edited });
+function upsertReply(r) { const x = mapReply(r); const i = S.replies.findIndex(y => y.id === x.id); if (i >= 0) S.replies[i] = x; else S.replies.push(x); annsChanged() }
+function dropReply(id) { const i = S.replies.findIndex(x => x.id === id); if (i >= 0) { S.replies.splice(i, 1); annsChanged() } }
+function dropAnn(id) { S.replies = S.replies.filter(r => r.ann !== id); const i = S.anns.findIndex(x => x.id === id); if (i >= 0) { S.anns.splice(i, 1); annsChanged() } }
 let annT = 0;
 function annsChanged() {
   if (annT) return; annT = requestAnimationFrame(() => {
